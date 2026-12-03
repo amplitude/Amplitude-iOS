@@ -11,7 +11,7 @@ on:
 jobs:
   authorize:
     name: Authorize
-    runs-on: macos-13
+    runs-on: macos-15-intel
     steps:
       - name: ${{ github.actor }} permission check to do a release
         uses: octokit/request-action@89697eb6635e52c6e1e5559f15b5c91ba5100cb0 # v2.1.9
@@ -23,7 +23,7 @@ jobs:
 
   release:
     name: Release
-    runs-on: macos-13
+    runs-on: macos-15-intel
     needs: [authorize]
     strategy:
       matrix:
@@ -32,20 +32,48 @@ jobs:
       - name: Checkout Amplitude-iOS
         uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
 
-      - name: Set Xcode 14.2
+      - name: Set Xcode 16.4
+        run: sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
+
+      - name: Prepare iOS and tvOS 18.5 simulators
+        id: simulators
+        shell: bash
         run: |
-          sudo xcode-select -switch /Applications/Xcode_14.2.app
+          xcrun simctl list
+          prepare_simulator() {
+            local platform="$1" name="$2" device_type="$3"
+            local runtime="com.apple.CoreSimulator.SimRuntime.${platform}-18-5"
+            local udid
+            if ! xcrun simctl list -j runtimes | jq -e --arg runtime "$runtime" \
+              'any(.runtimes[]; .identifier == $runtime and .isAvailable)' >/dev/null; then
+              xcodebuild -downloadPlatform "$platform" -buildVersion 18.5
+            fi
+
+            udid=$(xcrun simctl list -j devices available | jq -r --arg runtime "$runtime" --arg name "$name" \
+              '[.devices[$runtime][]? | select(.name == $name) | .udid][0] // empty')
+            if [[ -z "$udid" ]]; then
+              udid=$(xcrun simctl create "$name" "$device_type" "$runtime")
+            fi
+            echo "${platform}=$udid" >> "$GITHUB_OUTPUT"
+          }
+
+          prepare_simulator iOS "iPhone 16" com.apple.CoreSimulator.SimDeviceType.iPhone-16
+          prepare_simulator tvOS "Apple TV" com.apple.CoreSimulator.SimDeviceType.Apple-TV-1080p
 
       - name: Carthage Bootstrap
         run: carthage bootstrap --use-xcframeworks
+        env:
+          GITHUB_ACCESS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: iOS Tests
+        env:
+          IOS_SIMULATOR_UDID: ${{ steps.simulators.outputs.iOS }}
         run: |
           xcodebuild test \
             -workspace Amplitude.xcworkspace \
             -scheme Amplitude_iOS \
             -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 14'
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_UDID"
 
       # - name: macOS Tests @TODO Fix flaky macOS tests and re-enable
       #   run: |
@@ -57,12 +85,14 @@ jobs:
       #       test
 
       - name: tvOS Tests
+        env:
+          TVOS_SIMULATOR_UDID: ${{ steps.simulators.outputs.tvOS }}
         run: |
           xcodebuild \
             -workspace Amplitude.xcworkspace \
             -scheme Amplitude_tvOS \
             -sdk appletvsimulator \
-            -destination 'platform=tvOS Simulator,name=Apple TV' \
+            -destination "platform=tvOS Simulator,id=$TVOS_SIMULATOR_UDID" \
             test
 
       - name: Setup Node.js
