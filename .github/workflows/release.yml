@@ -11,10 +11,10 @@ on:
 jobs:
   authorize:
     name: Authorize
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: ${{ github.actor }} permission check to do a release
-        uses: octokit/request-action@v2.1.9
+        uses: octokit/request-action@89697eb6635e52c6e1e5559f15b5c91ba5100cb0 # v2.1.9
         with:
           route: GET /repos/:repository/collaborators/${{ github.actor }}
           repository: ${{ github.repository }}
@@ -23,52 +23,57 @@ jobs:
 
   release:
     name: Release
-    runs-on: macos-15
+    runs-on: macos-15-intel
     needs: [authorize]
     strategy:
       matrix:
-        ruby-version: ["2.7"]
         node-version: ["16.x"]
     steps:
       - name: Checkout Amplitude-iOS
-        uses: actions/checkout@v2
+        uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
 
-      - name: Set Xcode 16.1
-        run: |
-          sudo xcode-select -switch /Applications/Xcode_16.1.app
+      - name: Set Xcode 16.4
+        run: sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
 
-      - name: Install Apple platform SDKs
+      - name: Prepare iOS and tvOS 18.5 simulators
+        id: simulators
+        shell: bash
         run: |
-          # Warm up CoreSimulator to avoid "Unable to connect to simulator":
-          # https://github.com/actions/runner-images/issues/12862#issuecomment-3239326872
-          xcrun simctl list > /dev/null
-          sudo xcodebuild -downloadPlatform iOS
-          sudo xcodebuild -downloadPlatform tvOS
-          sudo xcodebuild -downloadPlatform watchOS
-          sudo xcodebuild -downloadPlatform visionOS
+          xcrun simctl list
+          prepare_simulator() {
+            local platform="$1" name="$2" device_type="$3"
+            local runtime="com.apple.CoreSimulator.SimRuntime.${platform}-18-5"
+            local udid
+            if ! xcrun simctl list -j runtimes | jq -e --arg runtime "$runtime" \
+              'any(.runtimes[]; .identifier == $runtime and .isAvailable)' >/dev/null; then
+              xcodebuild -downloadPlatform "$platform" -buildVersion 18.5
+            fi
+
+            udid=$(xcrun simctl list -j devices available | jq -r --arg runtime "$runtime" --arg name "$name" \
+              '[.devices[$runtime][]? | select(.name == $name) | .udid][0] // empty')
+            if [[ -z "$udid" ]]; then
+              udid=$(xcrun simctl create "$name" "$device_type" "$runtime")
+            fi
+            echo "${platform}=$udid" >> "$GITHUB_OUTPUT"
+          }
+
+          prepare_simulator iOS "iPhone 16" com.apple.CoreSimulator.SimDeviceType.iPhone-16
+          prepare_simulator tvOS "Apple TV" com.apple.CoreSimulator.SimDeviceType.Apple-TV-1080p
 
       - name: Carthage Bootstrap
         run: carthage bootstrap --use-xcframeworks
-
-      - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: ${{ matrix.ruby-version }}
-
-      - name: Install Cocoapods
-        run: |
-          gem install bundler -v 2.4.22
-          bundle config path vendor/bundle
-          bundle install
-          pod install
+        env:
+          GITHUB_ACCESS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: iOS Tests
+        env:
+          IOS_SIMULATOR_UDID: ${{ steps.simulators.outputs.iOS }}
         run: |
           xcodebuild test \
             -workspace Amplitude.xcworkspace \
-            -scheme Amplitude_iOSTests \
+            -scheme Amplitude_iOS \
             -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 16'
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_UDID"
 
       # - name: macOS Tests @TODO Fix flaky macOS tests and re-enable
       #   run: |
@@ -80,24 +85,23 @@ jobs:
       #       test
 
       - name: tvOS Tests
+        env:
+          TVOS_SIMULATOR_UDID: ${{ steps.simulators.outputs.tvOS }}
         run: |
           xcodebuild \
             -workspace Amplitude.xcworkspace \
             -scheme Amplitude_tvOS \
             -sdk appletvsimulator \
-            -destination 'platform=tvOS Simulator,name=Apple TV' \
+            -destination "platform=tvOS Simulator,id=$TVOS_SIMULATOR_UDID" \
             test
 
-      - name: Validate Podfile
-        run: pod lib lint --verbose
-
       - name: Setup Node.js
-        uses: actions/setup-node@v1
+        uses: actions/setup-node@f1f314fca9dfce2769ece7d933488f076716723e # v1
         with:
           node-version: ${{ matrix.node-version }}
 
       - name: Checkout Amplitude-iOS gh-pages for building docs
-        uses: actions/checkout@v2
+        uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
         with:
           ref: "gh-pages"
           path: "Amplitude-iOS-gh-pages"
@@ -114,7 +118,6 @@ jobs:
         if: ${{ github.event.inputs.dryRun == 'true'}}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
           GIT_AUTHOR_NAME: amplitude-sdk-bot
           GIT_AUTHOR_EMAIL: amplitude-sdk-bot@users.noreply.github.com
           GIT_COMMITTER_NAME: amplitude-sdk-bot
@@ -133,7 +136,6 @@ jobs:
         if: ${{ github.event.inputs.dryRun == 'false'}}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
           GIT_AUTHOR_NAME: amplitude-sdk-bot
           GIT_AUTHOR_EMAIL: amplitude-sdk-bot@users.noreply.github.com
           GIT_COMMITTER_NAME: amplitude-sdk-bot
