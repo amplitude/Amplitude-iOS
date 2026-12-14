@@ -1,12 +1,20 @@
+### Contributing to the legacy SDK
+
+Fork the repository and open a pull request against `main`. Follow the
+[development instructions](README.md#developing) and run the `Amplitude_iOS`
+tests in Xcode. Include your test results in the pull request.
+
+Merging a pull request does not publish a release or update the hosted documentation.
+
 ### PR Commit Title Conventions
 
-PR titles should follow [conventional commit standards](https://www.conventionalcommits.org/en/v1.0.0/). This helps automate the [release](#release) process.
+PR titles should follow [conventional commit standards](https://www.conventionalcommits.org/en/v1.0.0/).
+Describe any breaking changes in the pull request body.
 
-#### Commit Types ([related to release conditions](#release))
+#### Commit Types
 
-- **Special Case**: Any commit with `BREAKING CHANGES` in the body: Creates major release
-- `feat(<optional scope>)`: New features (minimum minor release)
-- `fix(<optional scope>)`: Bug fixes (minimum patch release)
+- `feat(<optional scope>)`: New features
+- `fix(<optional scope>)`: Bug fixes
 - `perf(<optional scope>)`: Performance improvement
 - `docs(<optional scope>)`: Documentation updates
 - `test(<optional scope>)`: Test updates
@@ -16,22 +24,3 @@ PR titles should follow [conventional commit standards](https://www.conventional
 - `ci(<optional scope>)`: Changes to our CI configuration files and scripts
 - `chore(<optional scope>)`: Other changes that don't modify src or test files
 - `revert(<optional scope>)`: Revert commit
-
-### Release [Amplitude Internal]
-
-Releases are managed by [semantic-release](https://github.com/semantic-release/semantic-release). It is a tool that will scan commits since the last release, determine the next [semantic version number](https://semver.org/), publish, and create changelogs.
-
-#### Release Conditions [Amplitude Internal]
-
-- `BREAKING CHANGES` in the body will do a major release
-  ```
-  feat(cookies): Create new cookie format
-  
-  BREAKING CHANGES: Breaks old cookie format
-  ```
-- Else `feat` in title will do a `minor` release
-  `feat(cookies): some changes`
-- Else `fix` or `perf` in title will do a `patch` release
-  `fix: null check bug`
-- Else no release
-  `docs: update website`
